@@ -68,6 +68,10 @@ const router = createBrowserRouter([
 		],
 	},
 	{
+		path: '/simulator/flow/:flowName',
+		lazy: () => import('../components/simulator/SimulatorPage'),
+	},
+	{
 		path: '/logout',
 		async action() {
 			await authProvider.signout();

@@ -1,0 +1,287 @@
+{
+  "id": "prize-flow-1",
+  "name": "example-prize-flow",
+  "displayName": "Flujo de Canje de Premios",
+  "version": "1.0.0",
+  "metadata": {
+    "description": "Un flujo de ejemplo para canje de premios con ramificacion basada en tipo de premio y validacion de foto",
+    "contactName": "Bot Promo",
+    "contactAvatar": ""
+  },
+  "variables": {
+    "prizeType": "",
+    "photoLegibility": true,
+    "last_selection": ""
+  },
+  "startNodeId": "welcome",
+  "nodes": [
+    {
+      "type": "message",
+      "id": "welcome",
+      "messages": [
+        {
+          "id": "sys-1",
+          "type": "system",
+          "body": "Los mensajes y las llamadas estan cifrados de extremo a extremo. Nadie fuera de este chat puede leerlos ni escucharlos."
+        },
+        {
+          "id": "sys-2",
+          "type": "system",
+          "body": "Hoy"
+        },
+        {
+          "id": "msg-welcome",
+          "type": "text",
+          "direction": "incoming",
+          "body": "Bienvenido a nuestra Promo! 🎉\n\nHas sido seleccionado para participar en nuestro sorteo exclusivo de premios.",
+          "timestamp": "10:00 AM"
+        }
+      ],
+      "awaitUserInput": false,
+      "next": "ask-participation"
+    },
+    {
+      "type": "message",
+      "id": "ask-participation",
+      "messages": [
+        {
+          "id": "msg-participate",
+          "type": "button",
+          "direction": "incoming",
+          "body": "Te gustaria participar y reclamar tu premio?",
+          "timestamp": "10:00 AM",
+          "buttons": [
+            { "id": "btn_yes", "label": "Si, quiero participar!" },
+            { "id": "btn_no", "label": "No, gracias" },
+            { "id": "btn_info", "label": "Cuentame mas" }
+          ]
+        }
+      ],
+      "awaitUserInput": true,
+      "responseMap": {
+        "btn_yes": "select-prize-type",
+        "btn_no": "goodbye",
+        "btn_info": "more-info"
+      }
+    },
+    {
+      "type": "message",
+      "id": "more-info",
+      "messages": [
+        {
+          "id": "msg-info",
+          "type": "text",
+          "direction": "incoming",
+          "body": "Nuestra promocion te da la oportunidad de ganar premios increibles!\n\n🏆 Puedes elegir entre premios fisicos como electronica y tarjetas de regalo, o premios digitales como suscripciones de streaming.\n\nEl proceso es sencillo:\n1. Elige tu tipo de premio\n2. Sube una foto de tu recibo\n3. Validamos y recibes tu premio!",
+          "timestamp": "10:01 AM"
+        }
+      ],
+      "awaitUserInput": false,
+      "next": "ask-participation"
+    },
+    {
+      "type": "message",
+      "id": "select-prize-type",
+      "messages": [
+        {
+          "id": "msg-prize-type",
+          "type": "list",
+          "direction": "incoming",
+          "body": "Excelente! 🎊 Ahora seleccionemos el tipo de premio que te gustaria canjear.\n\nPor favor elige entre las opciones disponibles:",
+          "timestamp": "10:01 AM",
+          "buttonText": "Ver Premios",
+          "sections": [
+            {
+              "title": "Premios Fisicos",
+              "rows": [
+                { "id": "prize_electronics", "title": "Electronica", "description": "Smartphones, tablets, audifonos" },
+                { "id": "prize_giftcard", "title": "Tarjeta de Regalo", "description": "Tarjetas de regalo de $50-$200" },
+                { "id": "prize_merch", "title": "Merchandising", "description": "Ropa y accesorios de marca" }
+              ]
+            },
+            {
+              "title": "Premios Digitales",
+              "rows": [
+                { "id": "prize_streaming", "title": "Suscripcion de Streaming", "description": "1 año de tu plataforma favorita" },
+                { "id": "prize_credits", "title": "Creditos de App", "description": "$25-$100 en creditos de tienda de apps" }
+              ]
+            }
+          ]
+        }
+      ],
+      "awaitUserInput": true,
+      "responseMap": {
+        "prize_electronics": "ask-photo",
+        "prize_giftcard": "ask-photo",
+        "prize_merch": "ask-photo",
+        "prize_streaming": "ask-photo",
+        "prize_credits": "ask-photo"
+      }
+    },
+    {
+      "type": "message",
+      "id": "ask-photo",
+      "messages": [
+        {
+          "id": "msg-ask-photo",
+          "type": "text",
+          "direction": "incoming",
+          "body": "Excelente eleccion! 📸\n\nAhora, por favor envianos una foto clara de tu recibo de compra para que podamos validar tu participacion.\n\nAsegurate de que se vean:\n• Nombre de la tienda\n• Fecha de compra\n• Monto total\n• Numero de transaccion",
+          "timestamp": "10:02 AM"
+        }
+      ],
+      "awaitUserInput": false,
+      "next": "photo-validation-menu"
+    },
+    {
+      "type": "message",
+      "id": "photo-validation-menu",
+      "messages": [
+        {
+          "id": "msg-photo-menu",
+          "type": "menu",
+          "direction": "incoming",
+          "body": "Para esta simulacion, elige un resultado de validacion de foto:\n\n",
+          "timestamp": "10:02 AM",
+          "options": [
+            { "number": 1, "label": "Foto legible ✅", "id": "photo_legible" },
+            { "number": 2, "label": "Foto borrosa ❌", "id": "photo_blurry" },
+            { "number": 3, "label": "Documento incorrecto 📄", "id": "photo_wrong" }
+          ]
+        }
+      ],
+      "awaitUserInput": true,
+      "responseMap": {
+        "photo_legible": "check-photo",
+        "photo_blurry": "check-photo",
+        "photo_wrong": "check-photo"
+      }
+    },
+    {
+      "type": "condition",
+      "id": "check-photo",
+      "variable": "last_selection",
+      "branches": [
+        { "value": "photo_legible", "nextNodeId": "collect-info" },
+        { "value": "photo_blurry", "nextNodeId": "photo-rejected-blurry" },
+        { "value": "photo_wrong", "nextNodeId": "photo-rejected-wrong" }
+      ],
+      "defaultNextNodeId": "collect-info"
+    },
+    {
+      "type": "message",
+      "id": "photo-rejected-blurry",
+      "messages": [
+        {
+          "id": "msg-blurry",
+          "type": "text",
+          "direction": "incoming",
+          "body": "😕 La foto parece estar borrosa. Por favor toma una foto mas clara e intentalo de nuevo.\n\nConsejos:\n• Asegurate de tener buena iluminacion\n• Sostén el telefono firme\n• Coloca el recibo sobre una superficie plana",
+          "timestamp": "10:03 AM"
+        }
+      ],
+      "awaitUserInput": false,
+      "next": "photo-validation-menu"
+    },
+    {
+      "type": "message",
+      "id": "photo-rejected-wrong",
+      "messages": [
+        {
+          "id": "msg-wrong",
+          "type": "text",
+          "direction": "incoming",
+          "body": "❌ Eso no parece ser un recibo de compra valido.\n\nPor favor envia una foto de tu recibo de compra original de la tienda participante.",
+          "timestamp": "10:03 AM"
+        }
+      ],
+      "awaitUserInput": false,
+      "next": "photo-validation-menu"
+    },
+    {
+      "type": "message",
+      "id": "collect-info",
+      "messages": [
+        {
+          "id": "msg-form",
+          "type": "form",
+          "direction": "incoming",
+          "body": "✅ Foto validada exitosamente!\n\nAhora necesitamos algunos datos mas para procesar tu premio. Por favor llena el formulario.",
+          "timestamp": "10:04 AM",
+          "buttonText": "Llenar Datos",
+          "screens": [
+            {
+              "id": "screen-personal",
+              "title": "Informacion Personal",
+              "fields": [
+                { "id": "full_name", "type": "text", "label": "Nombre Completo", "required": true },
+                { "id": "email", "type": "text", "label": "Correo Electronico", "required": true },
+                { "id": "phone", "type": "text", "label": "Numero de Telefono", "required": true }
+              ]
+            },
+            {
+              "id": "screen-delivery",
+              "title": "Datos de Envio",
+              "fields": [
+                { "id": "address", "type": "text", "label": "Direccion", "required": true },
+                { "id": "city", "type": "text", "label": "Ciudad", "required": true },
+                {
+                  "id": "state",
+                  "type": "select",
+                  "label": "Estado",
+                  "required": true,
+                  "options": [
+                    { "value": "cdmx", "label": "Ciudad de Mexico" },
+                    { "value": "jal", "label": "Jalisco" },
+                    { "value": "nl", "label": "Nuevo Leon" },
+                    { "value": "pue", "label": "Puebla" },
+                    { "value": "other", "label": "Otro" }
+                  ]
+                },
+                { "id": "zip", "type": "text", "label": "Codigo Postal", "required": true }
+              ]
+            }
+          ]
+        }
+      ],
+      "awaitUserInput": true,
+      "responseMap": {
+        "default": "confirmation"
+      }
+    },
+    {
+      "type": "message",
+      "id": "confirmation",
+      "messages": [
+        {
+          "id": "msg-confirm",
+          "type": "text",
+          "direction": "incoming",
+          "body": "🎉 Felicidades!\n\nTu canje de premio ha sido procesado exitosamente! Aqui tienes un resumen:\n\n📦 Tu premio sera enviado a la direccion proporcionada en 5-7 dias habiles.\n\n📧 Se ha enviado un correo de confirmacion a tu direccion de email.\n\n🔔 Te notificaremos cuando tu premio este en camino!\n\nGracias por participar! 🙏",
+          "timestamp": "10:05 AM"
+        }
+      ],
+      "awaitUserInput": false,
+      "next": "end"
+    },
+    {
+      "type": "message",
+      "id": "goodbye",
+      "messages": [
+        {
+          "id": "msg-bye",
+          "type": "text",
+          "direction": "incoming",
+          "body": "No te preocupes! Si cambias de opinion, siempre puedes volver. La promocion esta vigente hasta fin de mes. 👋",
+          "timestamp": "10:01 AM"
+        }
+      ],
+      "awaitUserInput": false,
+      "next": "end"
+    },
+    {
+      "type": "end",
+      "id": "end"
+    }
+  ]
+}
