@@ -1,24 +1,17 @@
-import type { SimulatorState, ControlPanelState } from '../types/simulator';
+import type { SimulatorState } from '../types/simulator';
 import SimulatorToolbar from './SimulatorToolbar';
-import FlowControls from './FlowControls';
 import MessageInspector from './MessageInspector';
 
 interface ControlPanelProps {
   flowName: string;
   state: SimulatorState;
-  controlState: ControlPanelState;
-  onControlChange: (key: string, value: string | boolean) => void;
   onReset: () => void;
-  onStepBack: () => void;
 }
 
 export default function ControlPanel({
   flowName,
   state,
-  controlState,
-  onControlChange,
   onReset,
-  onStepBack,
 }: ControlPanelProps) {
   return (
     <div className="w-[340px] h-[812px] flex flex-col bg-white rounded-xl shadow-lg border border-gray-200 overflow-hidden flex-shrink-0">
@@ -31,15 +24,7 @@ export default function ControlPanel({
       {/* Toolbar */}
       <SimulatorToolbar
         onReset={onReset}
-        onStepBack={onStepBack}
         isComplete={state.isComplete}
-        canStepBack={state.history.length > 1}
-      />
-
-      {/* Flow Controls */}
-      <FlowControls
-        controlState={controlState}
-        onControlChange={onControlChange}
       />
 
       {/* Debug */}

@@ -1,156 +1,235 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
-import type { FlowDefinition, FlowNode, MessageNode } from '../types/flow';
 import type { ChatMessage } from '../types/messages';
-import type { SimulatorState, ControlPanelState, UserAction } from '../types/simulator';
-import { parseFlow, type ParsedFlow } from './flowParser';
-import { evaluateCondition } from './conditions';
+import type { SimulatorState, UserAction } from '../types/simulator';
+import { mapOutboundToMessage, type OutboundMessage } from '../types/messages';
+import settings from '../../../settings';
 
-// Static imports for flow JSON files
-import examplePrizeFlow from '../flows/example-prize-flow.json';
+const TYPING_DELAY_MIN = 600;
+const TYPING_DELAY_MAX = 1200;
+const RECONNECT_DELAY = 2000;
 
-const flowRegistry: Record<string, FlowDefinition> = {
-  'example-prize-flow': examplePrizeFlow as unknown as FlowDefinition,
-};
+function randomDelay() {
+  return TYPING_DELAY_MIN + Math.random() * (TYPING_DELAY_MAX - TYPING_DELAY_MIN);
+}
 
-function createInitialState(flow: FlowDefinition): SimulatorState {
+function deriveWsUrl(flowName: string): string {
+  const wsBase = settings.apiUrl.replace(/^http/, 'ws');
+  return `${wsBase}/ws/simulator/${flowName}`;
+}
+
+function createInitialState(): SimulatorState {
   return {
     messages: [],
-    currentNodeId: flow.startNodeId,
-    variables: { ...flow.variables },
     isWaitingForInput: false,
-    history: [],
     isComplete: false,
     isTyping: false,
+    connectionStatus: 'disconnected',
+    error: null,
   };
 }
 
-const defaultControlState: ControlPanelState = {
-  prizeType: '',
-  photoLegibility: true,
-  selectedBranch: '',
-  customToggles: {},
-};
-
 export function useSimulatorEngine(flowName: string) {
-  const flowDef = flowRegistry[flowName];
-  const parsedRef = useRef<ParsedFlow | null>(null);
+  const [state, setState] = useState<SimulatorState>(createInitialState);
+  const wsRef = useRef<WebSocket | null>(null);
+  const fromIdRef = useRef<string>(crypto.randomUUID());
+  const messageQueueRef = useRef<ChatMessage[]>([]);
+  const processingRef = useRef(false);
+  const cancelledRef = useRef(false);
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  if (flowDef && !parsedRef.current) {
-    parsedRef.current = parseFlow(flowDef);
-  }
-
-  const [state, setState] = useState<SimulatorState>(() =>
-    flowDef ? createInitialState(flowDef) : {
-      messages: [],
-      currentNodeId: null,
-      variables: {},
-      isWaitingForInput: false,
-      history: [],
-      isComplete: false,
-      isTyping: false,
+  // Process queued messages one by one with typing delay
+  const processQueue = useCallback(() => {
+    if (cancelledRef.current) return;
+    if (processingRef.current) return;
+    if (messageQueueRef.current.length === 0) {
+      setState((prev) => ({ ...prev, isTyping: false, isWaitingForInput: true }));
+      return;
     }
-  );
 
-  const [controlState, setControlState] = useState<ControlPanelState>(defaultControlState);
+    processingRef.current = true;
+    setState((prev) => ({ ...prev, isTyping: true }));
 
-  const advance = useCallback(
-    (nodeId: string, currentState: SimulatorState): SimulatorState => {
-      const parsed = parsedRef.current;
-      if (!parsed) return currentState;
-
-      const node: FlowNode | undefined = parsed.nodeMap.get(nodeId);
-      if (!node) {
-        console.warn(`Node not found: ${nodeId}`);
-        return { ...currentState, isComplete: true };
+    const delay = randomDelay();
+    setTimeout(() => {
+      if (cancelledRef.current) {
+        processingRef.current = false;
+        return;
       }
+      const msg = messageQueueRef.current.shift();
+      if (msg) {
+        setState((prev) => ({
+          ...prev,
+          messages: [...prev.messages, msg],
+          isTyping: messageQueueRef.current.length > 0,
+          isWaitingForInput: messageQueueRef.current.length === 0,
+        }));
+      }
+      processingRef.current = false;
 
-      let newState = {
-        ...currentState,
-        currentNodeId: nodeId,
-        history: [...currentState.history, nodeId],
+      if (messageQueueRef.current.length > 0) {
+        requestAnimationFrame(() => processQueue());
+      }
+    }, delay);
+  }, []);
+
+  const connectWs = useCallback(
+    (cancelled: { current: boolean }) => {
+      if (!flowName) return;
+
+      const url = deriveWsUrl(flowName);
+      setState((prev) => ({ ...prev, connectionStatus: 'connecting', error: null }));
+
+      const ws = new WebSocket(url);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        if (cancelled.current) {
+          ws.close();
+          return;
+        }
+        setState((prev) => ({ ...prev, connectionStatus: 'connected' }));
+        ws.send(
+          JSON.stringify({
+            from_id: fromIdRef.current,
+            body_content: '',
+          }),
+        );
       };
 
-      switch (node.type) {
-        case 'message': {
-          const newMessages = node.messages.map((m) => ({ ...m }));
-          newState = {
-            ...newState,
-            messages: [...newState.messages, ...newMessages],
-          };
+      ws.onmessage = (event) => {
+        if (cancelled.current) return;
+        try {
+          const outbound: OutboundMessage = JSON.parse(event.data);
+          const chatMsg = mapOutboundToMessage(outbound);
+          messageQueueRef.current.push(chatMsg);
+          processQueue();
+        } catch (err) {
+          console.error('Failed to parse WS message:', err);
+        }
+      };
 
-          if (node.awaitUserInput) {
-            return { ...newState, isWaitingForInput: true };
+      ws.onclose = (event) => {
+        if (cancelled.current) return;
+        wsRef.current = null;
+
+        // Terminal error codes — don't reconnect
+        if (event.code === 4004) {
+          setState((prev) => ({
+            ...prev,
+            connectionStatus: 'error',
+            error: `Flujo "${flowName}" no encontrado`,
+            isComplete: true,
+          }));
+          return;
+        }
+        if (event.code === 4000) {
+          setState((prev) => ({
+            ...prev,
+            connectionStatus: 'error',
+            error: 'Falta from_id en mensaje de inicio',
+            isComplete: true,
+          }));
+          return;
+        }
+
+        // Normal close (1000) — flow ended on the server side
+        if (event.code === 1000) {
+          setState((prev) => ({
+            ...prev,
+            connectionStatus: 'disconnected',
+            isComplete: true,
+          }));
+          return;
+        }
+
+        // Unexpected close — try to reconnect
+        setState((prev) => ({
+          ...prev,
+          connectionStatus: 'connecting',
+          error: 'Conexion perdida, reconectando...',
+        }));
+        reconnectTimerRef.current = setTimeout(() => {
+          if (!cancelled.current) {
+            connectWs(cancelled);
           }
+        }, RECONNECT_DELAY);
+      };
 
-          if (node.next) {
-            return advance(node.next, newState);
-          }
-
-          return { ...newState, isComplete: true };
-        }
-
-        case 'condition': {
-          const nextNodeId = evaluateCondition(node, newState.variables);
-          return advance(nextNodeId, newState);
-        }
-
-        case 'delay': {
-          // For now, skip delay and advance immediately
-          // Typing indicator is handled separately
-          return advance(node.next, newState);
-        }
-
-        case 'end':
-          return { ...newState, isComplete: true };
-
-        default:
-          return newState;
-      }
+      ws.onerror = () => {
+        if (cancelled.current) return;
+        // onerror is always followed by onclose, so just log here
+        console.warn('WebSocket error on', url);
+      };
     },
-    [],
+    [flowName, processQueue],
   );
 
-  // Auto-start on mount
+  // Connect on mount, reconnect on flowName change
   useEffect(() => {
-    if (flowDef && state.currentNodeId && state.messages.length === 0) {
-      setState((prev) => advance(flowDef.startNodeId, prev));
-    }
-  }, [flowDef]); // eslint-disable-line react-hooks/exhaustive-deps
+    const cancelled = { current: false };
+    cancelledRef.current = false;
+    connectWs(cancelled);
 
-  const pendingAdvanceRef = useRef<string | null>(null);
+    return () => {
+      cancelled.current = true;
+      cancelledRef.current = true;
+      if (reconnectTimerRef.current) {
+        clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+      if (wsRef.current) {
+        wsRef.current.onclose = null;
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+      messageQueueRef.current = [];
+      processingRef.current = false;
+    };
+  }, [connectWs]);
+
+  const sendMessage = useCallback((bodyContent: string): boolean => {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ body_content: bodyContent }));
+      return true;
+    }
+    return false;
+  }, []);
 
   const handleUserAction = useCallback(
     (action: UserAction) => {
-      const parsed = parsedRef.current;
-      if (!parsed || !state.isWaitingForInput) return;
+      if (action.type === 'cta_click') {
+        window.open(action.url, '_blank');
+        return;
+      }
 
-      // Build the user reply
+      let bodyContent = '';
       let replyText = '';
-      let variableUpdate: Record<string, string> = {};
 
       switch (action.type) {
         case 'button_reply':
+          bodyContent = action.buttonId;
           replyText = action.label;
-          variableUpdate = { last_selection: action.buttonId };
           break;
         case 'list_select':
+          bodyContent = action.rowId;
           replyText = action.label;
-          variableUpdate = { last_selection: action.rowId };
           break;
         case 'menu_select':
+          bodyContent = action.optionId;
           replyText = action.label;
-          variableUpdate = { last_selection: action.optionId };
           break;
         case 'form_submit':
+          bodyContent = 'Formulario enviado';
           replyText = 'Formulario enviado';
-          variableUpdate = action.data;
           break;
         case 'text_input':
+          bodyContent = action.text;
           replyText = action.text;
-          variableUpdate = { last_input: action.text };
           break;
       }
 
+      // Always show the user message bubble
       const userMessage: ChatMessage = {
         id: `user-${Date.now()}`,
         type: 'text',
@@ -164,96 +243,48 @@ export function useSimulatorEngine(flowName: string) {
         readStatus: 'read',
       };
 
-      // Find the next node ID
-      const currentNode = parsed.nodeMap.get(state.currentNodeId!);
-      let nextNodeId: string | undefined;
-      if (currentNode?.type === 'message') {
-        const msgNode = currentNode as MessageNode;
-        const selectionId =
-          action.type === 'button_reply' ? action.buttonId :
-          action.type === 'list_select' ? action.rowId :
-          action.type === 'menu_select' ? action.optionId :
-          action.type === 'text_input' ? 'default' :
-          'default';
-        nextNodeId = msgNode.responseMap?.[selectionId] ?? msgNode.next;
-      }
-
-      // Step 1: show user message + typing indicator
       setState((prev) => ({
         ...prev,
         messages: [...prev.messages, userMessage],
-        variables: { ...prev.variables, ...variableUpdate },
         isWaitingForInput: false,
-        isTyping: !!nextNodeId,
       }));
 
-      // Step 2: after a delay, show the bot response
-      if (nextNodeId) {
-        pendingAdvanceRef.current = nextNodeId;
-        const delay = 600 + Math.random() * 600; // 600-1200ms
-        setTimeout(() => {
-          setState((prev) => {
-            const result = advance(pendingAdvanceRef.current!, { ...prev, isTyping: false });
-            pendingAdvanceRef.current = null;
-            return result;
-          });
-        }, delay);
-      } else {
-        setState((prev) => ({ ...prev, isComplete: true }));
+      // Try to send — if WS is dead, the message still appears in the chat
+      if (!sendMessage(bodyContent)) {
+        setState((prev) => ({
+          ...prev,
+          error: 'No se pudo enviar — sin conexion',
+        }));
       }
     },
-    [state.isWaitingForInput, state.currentNodeId, advance],
+    [sendMessage],
   );
 
   const reset = useCallback(() => {
-    if (flowDef) {
-      const initial = createInitialState(flowDef);
-      setState(advance(flowDef.startNodeId, initial));
+    if (reconnectTimerRef.current) {
+      clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
     }
-  }, [flowDef, advance]);
+    if (wsRef.current) {
+      wsRef.current.onclose = null;
+      wsRef.current.close();
+      wsRef.current = null;
+    }
+    messageQueueRef.current = [];
+    processingRef.current = false;
 
-  const stepBack = useCallback(() => {
-    if (!flowDef || state.history.length <= 1) return;
+    fromIdRef.current = crypto.randomUUID();
+    cancelledRef.current = false;
+    setState(createInitialState());
 
-    // Replay from start to history[-2]
-    const targetHistory = state.history.slice(0, -1);
-    let replayState = createInitialState(flowDef);
-
-    // We re-advance to each node in history except the last
-    // This is a simplified approach — just reset for now
-    replayState = advance(flowDef.startNodeId, replayState);
-    setState(replayState);
-  }, [flowDef, state.history, advance]);
-
-  const setControlValue = useCallback(
-    (key: string, value: string | boolean) => {
-      setControlState((prev) => {
-        if (key === 'prizeType') return { ...prev, prizeType: value as string };
-        if (key === 'photoLegibility') return { ...prev, photoLegibility: value as boolean };
-        if (key === 'selectedBranch') return { ...prev, selectedBranch: value as string };
-        return {
-          ...prev,
-          customToggles: { ...prev.customToggles, [key]: value as boolean },
-        };
-      });
-
-      // Also update engine variables
-      setState((prev) => ({
-        ...prev,
-        variables: { ...prev.variables, [key]: value },
-      }));
-    },
-    [],
-  );
+    const cancelled = { current: false };
+    setTimeout(() => connectWs(cancelled), 0);
+  }, [connectWs]);
 
   return {
     state,
-    controlState,
-    contactName: flowDef?.metadata.contactName ?? 'Bot',
-    contactAvatar: flowDef?.metadata.contactAvatar,
     handleUserAction,
     reset,
-    stepBack,
-    setControlValue,
+    contactName: flowName || 'Bot',
   };
 }

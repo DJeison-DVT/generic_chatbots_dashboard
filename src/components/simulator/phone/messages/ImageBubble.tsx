@@ -1,12 +1,19 @@
 import type { ImageMessage } from '../../types/messages';
 import { Check, CheckCheck } from 'lucide-react';
 
+const VIDEO_EXTENSIONS = /\.(mp4|webm|ogg|mov)(\?|$)/i;
+
+function isVideoUrl(url: string): boolean {
+  return VIDEO_EXTENSIONS.test(url);
+}
+
 interface ImageBubbleProps {
   message: ImageMessage;
 }
 
 export default function ImageBubble({ message }: ImageBubbleProps) {
   const isOutgoing = message.direction === 'outgoing';
+  const isVideo = isVideoUrl(message.imageUrl);
 
   return (
     <div className={`flex ${isOutgoing ? 'justify-end' : 'justify-start'} mb-1 px-2`}>
@@ -15,11 +22,21 @@ export default function ImageBubble({ message }: ImageBubbleProps) {
           isOutgoing ? 'bg-[#DCF8C6]' : 'bg-white'
         } shadow-sm`}
       >
-        <img
-          src={message.imageUrl}
-          alt={message.caption ?? ''}
-          className="w-full max-h-[300px] object-cover"
-        />
+        {isVideo ? (
+          <video
+            src={message.imageUrl}
+            controls
+            playsInline
+            preload="metadata"
+            className="w-full max-h-[300px] object-contain bg-black"
+          />
+        ) : (
+          <img
+            src={message.imageUrl}
+            alt={message.caption ?? ''}
+            className="w-full max-h-[300px] object-cover"
+          />
+        )}
 
         {message.caption && (
           <p className="text-[14.2px] text-[#111B21] leading-[19px] px-2 pt-1 pb-0.5 break-words">

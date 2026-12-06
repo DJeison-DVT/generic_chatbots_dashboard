@@ -19,6 +19,7 @@ interface WhatsAppChatProps {
   contactAvatar?: string;
   isTyping: boolean;
   onUserAction: (action: UserAction) => void;
+  onSendText: (text: string) => void;
 }
 
 export default function WhatsAppChat({
@@ -27,6 +28,7 @@ export default function WhatsAppChat({
   contactAvatar,
   isTyping,
   onUserAction,
+  onSendText,
 }: WhatsAppChatProps) {
   const [overlay, setOverlay] = useState<OverlayState>({ type: 'none' });
 
@@ -58,21 +60,9 @@ export default function WhatsAppChat({
       <StatusBar />
       <ChatHeader contactName={contactName} contactAvatar={contactAvatar} />
 
-      <MessageList messages={messages} onUserAction={onUserAction} onOpenOverlay={openOverlay} />
+      <MessageList messages={messages} isTyping={isTyping} onUserAction={onUserAction} onOpenOverlay={openOverlay} />
 
-      {isTyping && (
-        <div className="px-4 pb-1 bg-[#ECE5DD]">
-          <div className="inline-flex items-center gap-1 bg-white rounded-lg px-3 py-2 shadow-sm">
-            <div className="flex gap-0.5">
-              <span className="w-2 h-2 bg-[#9E9E9E] rounded-full animate-bounce [animation-delay:0ms]" />
-              <span className="w-2 h-2 bg-[#9E9E9E] rounded-full animate-bounce [animation-delay:150ms]" />
-              <span className="w-2 h-2 bg-[#9E9E9E] rounded-full animate-bounce [animation-delay:300ms]" />
-            </div>
-          </div>
-        </div>
-      )}
-
-      <MessageInputBar />
+      <MessageInputBar onSendText={onSendText} />
 
       {/* Overlays render here — inside the relative container, covering the full phone screen */}
       {overlay.type === 'list' && (

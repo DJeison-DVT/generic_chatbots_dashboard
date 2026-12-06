@@ -56,14 +56,14 @@ export default function TicketDialog({
 	const [isOpen, setIsOpen] = useState(false);
 	const { flows } = useFlows();
 
+	const flow = flows.find((f) => f.name === participation.flow_name);
+
 	const loteUrls = (participation.participation_data as Record<string, unknown>)
 		?.lote_urls as string[] | undefined;
 	const flowHasLoteUrls = flow?.data_fields?.some(
 		(field) => field.name === 'lote_urls',
 	);
 	const hasLoteUrls = !!flowHasLoteUrls && !!loteUrls && loteUrls.length > 0;
-
-	const flow = flows.find((f) => f.name === participation.flow_name);
 	const hasAmountTotal = flow?.data_fields?.some(
 		(field) => field.name === 'amount_total',
 	);

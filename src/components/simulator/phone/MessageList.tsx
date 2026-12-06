@@ -11,19 +11,21 @@ import ListMessageBubble from './messages/ListMessage';
 import MenuMessageBubble from './messages/MenuMessage';
 import FormMessageBubble from './messages/FormMessage';
 import ProductMessageBubble from './messages/ProductMessage';
+import CallToActionMessageBubble from './messages/CallToActionMessage';
 
 interface MessageListProps {
   messages: ChatMessage[];
+  isTyping: boolean;
   onUserAction: (action: UserAction) => void;
   onOpenOverlay: (overlay: OverlayState) => void;
 }
 
-export default function MessageList({ messages, onUserAction, onOpenOverlay }: MessageListProps) {
+export default function MessageList({ messages, isTyping, onUserAction, onOpenOverlay }: MessageListProps) {
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+  }, [messages, isTyping]);
 
   return (
     <ScrollArea
@@ -43,6 +45,19 @@ export default function MessageList({ messages, onUserAction, onOpenOverlay }: M
             <MessageRenderer message={msg} onUserAction={onUserAction} onOpenOverlay={onOpenOverlay} />
           </div>
         ))}
+
+        {isTyping && (
+          <div className="flex justify-start mb-1 px-2 animate-in fade-in slide-in-from-bottom-2 duration-200">
+            <div className="inline-flex items-center gap-1 bg-white rounded-lg rounded-tl-none px-3 py-2 shadow-sm">
+              <div className="flex gap-0.5">
+                <span className="w-2 h-2 bg-[#9E9E9E] rounded-full animate-bounce [animation-delay:0ms]" />
+                <span className="w-2 h-2 bg-[#9E9E9E] rounded-full animate-bounce [animation-delay:150ms]" />
+                <span className="w-2 h-2 bg-[#9E9E9E] rounded-full animate-bounce [animation-delay:300ms]" />
+              </div>
+            </div>
+          </div>
+        )}
+
         <div ref={bottomRef} />
       </div>
     </ScrollArea>
@@ -75,6 +90,8 @@ function MessageRenderer({
       return <FormMessageBubble message={message} onOpenOverlay={onOpenOverlay} />;
     case 'product':
       return <ProductMessageBubble message={message} />;
+    case 'call_to_action':
+      return <CallToActionMessageBubble message={message} onUserAction={onUserAction} />;
     default:
       return null;
   }

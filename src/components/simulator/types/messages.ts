@@ -85,6 +85,17 @@ export interface ProductMessage extends BaseMessage {
   description?: string;
 }
 
+export interface CallToActionAction {
+  title: string;
+  url: string;
+}
+
+export interface CallToActionMessage extends BaseMessage {
+  type: 'call_to_action';
+  body: string;
+  actions: CallToActionAction[];
+}
+
 export interface SystemMessage {
   id: string;
   type: 'system';
@@ -99,6 +110,103 @@ export type ChatMessage =
   | FormMessage
   | MenuMessage
   | ProductMessage
+  | CallToActionMessage
   | SystemMessage;
 
-export type InteractiveMessage = ButtonMessage | ListMessage | FormMessage | MenuMessage;
+export type InteractiveMessage = ButtonMessage | ListMessage | FormMessage | MenuMessage | CallToActionMessage;
+
+// --- Backend outbound message format ---
+
+export interface OutboundMessage {
+  body: string | null;
+  media_urls: string[] | null;
+  extra: OutboundExtra | null;
+}
+
+type OutboundExtra =
+  | { type: 'quick_reply'; body?: string; actions: { title: string; id: string }[] }
+  | { type: 'list_picker'; body?: string; button: string; items: { id: string; item: string; description?: string }[] }
+  | { type: 'call_to_action'; body?: string; actions: { title: string; url: string }[] }
+  | { type: 'catalog'; catalog_id: string; body?: string; title: string; subtitle?: string; items: { id: string; section_title?: string }[] };
+
+function nowTimestamp(): string {
+  return new Date().toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
+export function mapOutboundToMessage(outbound: OutboundMessage): ChatMessage {
+  const base = {
+    id: `bot-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    direction: 'incoming' as const,
+    timestamp: nowTimestamp(),
+  };
+
+  // Interactive message
+  if (outbound.extra) {
+    switch (outbound.extra.type) {
+      case 'quick_reply':
+        return {
+          ...base,
+          type: 'button',
+          body: outbound.body ?? outbound.extra.body ?? '',
+          buttons: outbound.extra.actions.map((a) => ({ id: a.id, label: a.title })),
+        };
+
+      case 'list_picker':
+        return {
+          ...base,
+          type: 'list',
+          body: outbound.body ?? outbound.extra.body ?? '',
+          buttonText: outbound.extra.button,
+          sections: [
+            {
+              title: 'Opciones',
+              rows: outbound.extra.items.map((item) => ({
+                id: item.id,
+                title: item.item,
+                description: item.description,
+              })),
+            },
+          ],
+        };
+
+      case 'call_to_action':
+        return {
+          ...base,
+          type: 'call_to_action',
+          body: outbound.body ?? outbound.extra.body ?? '',
+          actions: outbound.extra.actions,
+        };
+
+      case 'catalog':
+        return {
+          ...base,
+          type: 'product',
+          productName: outbound.extra.title,
+          price: '',
+          imageUrl: '',
+          description: outbound.extra.subtitle ?? outbound.body ?? '',
+        };
+    }
+  }
+
+  // Media message
+  if (outbound.media_urls && outbound.media_urls.length > 0) {
+    return {
+      ...base,
+      type: 'image',
+      imageUrl: outbound.media_urls[0],
+      caption: outbound.body ?? undefined,
+    };
+  }
+
+  // Plain text
+  return {
+    ...base,
+    type: 'text',
+    body: outbound.body ?? '',
+  };
+}
