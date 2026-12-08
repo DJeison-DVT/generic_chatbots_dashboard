@@ -9,6 +9,7 @@ export interface SimulatorState {
   isTyping: boolean;
   connectionStatus: WsConnectionStatus;
   error: string | null;
+  lastPayload: Record<string, unknown> | null;
 }
 
 export type UserAction =
@@ -17,4 +18,5 @@ export type UserAction =
   | { type: 'form_submit'; messageId: string; data: Record<string, string> }
   | { type: 'menu_select'; messageId: string; optionId: string; label: string }
   | { type: 'text_input'; text: string }
-  | { type: 'cta_click'; messageId: string; url: string; label: string };
+  | { type: 'cta_click'; messageId: string; url: string; label: string }
+  | { type: 'action_prompt'; messageId: string; action: string };

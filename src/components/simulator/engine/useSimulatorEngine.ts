@@ -1,7 +1,8 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import type { ChatMessage } from '../types/messages';
 import type { SimulatorState, UserAction } from '../types/simulator';
-import { mapOutboundToMessage, type OutboundMessage } from '../types/messages';
+import { mapOutboundToMessage, makeActionPrompt, type OutboundMessage } from '../types/messages';
+import { SIMULATOR_ACTIONS } from '../types/actions';
 import settings from '../../../settings';
 
 const TYPING_DELAY_MIN = 600;
@@ -25,6 +26,7 @@ function createInitialState(): SimulatorState {
     isTyping: false,
     connectionStatus: 'disconnected',
     error: null,
+    lastPayload: null,
   };
 }
 
@@ -100,9 +102,16 @@ export function useSimulatorEngine(flowName: string) {
       ws.onmessage = (event) => {
         if (cancelled.current) return;
         try {
-          const outbound: OutboundMessage = JSON.parse(event.data);
-          const chatMsg = mapOutboundToMessage(outbound);
-          messageQueueRef.current.push(chatMsg);
+          const raw = JSON.parse(event.data);
+          console.log('[Simulator WS] received:', raw);
+          setState((prev) => ({ ...prev, lastPayload: raw }));
+          const outbound: OutboundMessage = raw;
+          const { message, action } = mapOutboundToMessage(outbound);
+          if (message) messageQueueRef.current.push(message);
+          if (action) {
+            const prompt = makeActionPrompt(action);
+            if (prompt) messageQueueRef.current.push(prompt);
+          }
           processQueue();
         } catch (err) {
           console.error('Failed to parse WS message:', err);
@@ -191,10 +200,10 @@ export function useSimulatorEngine(flowName: string) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connectWs, resetCount]);
 
-  const sendMessage = useCallback((bodyContent: string): boolean => {
+  const sendWs = useCallback((payload: Record<string, unknown>): boolean => {
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ body_content: bodyContent }));
+      ws.send(JSON.stringify(payload));
       return true;
     }
     return false;
@@ -204,6 +213,38 @@ export function useSimulatorEngine(flowName: string) {
     (action: UserAction) => {
       if (action.type === 'cta_click') {
         window.open(action.url, '_blank');
+        return;
+      }
+
+      // Action prompt — replace the prompt with the actual outgoing content
+      if (action.type === 'action_prompt') {
+        const def = SIMULATOR_ACTIONS[action.action];
+        if (!def) return;
+
+        const reply = def.replyMessage();
+        const ts = new Date().toLocaleTimeString('en-US', {
+          hour: 'numeric',
+          minute: '2-digit',
+          hour12: true,
+        });
+
+        const userMessage: ChatMessage = {
+          ...reply,
+          id: action.messageId,
+          direction: 'outgoing',
+          timestamp: ts,
+          readStatus: 'read',
+        } as ChatMessage;
+
+        setState((prev) => ({
+          ...prev,
+          messages: prev.messages.map((m) => (m.id === action.messageId ? userMessage : m)),
+          isWaitingForInput: false,
+        }));
+
+        if (!sendWs(def.sendPayload())) {
+          setState((prev) => ({ ...prev, error: 'No se pudo enviar — sin conexion' }));
+        }
         return;
       }
 
@@ -233,7 +274,6 @@ export function useSimulatorEngine(flowName: string) {
           break;
       }
 
-      // Always show the user message bubble
       const userMessage: ChatMessage = {
         id: `user-${Date.now()}`,
         type: 'text',
@@ -253,15 +293,14 @@ export function useSimulatorEngine(flowName: string) {
         isWaitingForInput: false,
       }));
 
-      // Try to send — if WS is dead, the message still appears in the chat
-      if (!sendMessage(bodyContent)) {
+      if (!sendWs({ body_content: bodyContent })) {
         setState((prev) => ({
           ...prev,
           error: 'No se pudo enviar — sin conexion',
         }));
       }
     },
-    [sendMessage],
+    [sendWs],
   );
 
   const reset = useCallback(() => {

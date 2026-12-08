@@ -1,3 +1,5 @@
+import { SIMULATOR_ACTIONS } from './actions';
+
 export type MessageDirection = 'incoming' | 'outgoing';
 export type ReadStatus = 'sent' | 'delivered' | 'read';
 
@@ -96,6 +98,12 @@ export interface CallToActionMessage extends BaseMessage {
   actions: CallToActionAction[];
 }
 
+export interface ActionPromptMessage extends BaseMessage {
+  type: 'action_prompt';
+  action: string;
+  label: string;
+}
+
 export interface SystemMessage {
   id: string;
   type: 'system';
@@ -111,6 +119,7 @@ export type ChatMessage =
   | MenuMessage
   | ProductMessage
   | CallToActionMessage
+  | ActionPromptMessage
   | SystemMessage;
 
 export type InteractiveMessage = ButtonMessage | ListMessage | FormMessage | MenuMessage | CallToActionMessage;
@@ -124,10 +133,11 @@ export interface OutboundMessage {
 }
 
 type OutboundExtra =
-  | { type: 'quick_reply'; body?: string; actions: { title: string; id: string }[] }
-  | { type: 'list_picker'; body?: string; button: string; items: { id: string; item: string; description?: string }[] }
-  | { type: 'call_to_action'; body?: string; actions: { title: string; url: string }[] }
-  | { type: 'catalog'; catalog_id: string; body?: string; title: string; subtitle?: string; items: { id: string; section_title?: string }[] };
+  | { type: 'quick_reply'; body?: string; actions: { title: string; id: string }[]; action?: string }
+  | { type: 'list_picker'; body?: string; button: string; items: { id: string; item: string; description?: string }[]; action?: string }
+  | { type: 'call_to_action'; body?: string; actions: { title: string; url: string }[]; action?: string }
+  | { type: 'catalog'; catalog_id: string; body?: string; title: string; subtitle?: string; items: { id: string; section_title?: string }[]; action?: string }
+  | { action: string };
 
 function nowTimestamp(): string {
   return new Date().toLocaleTimeString('en-US', {
@@ -137,26 +147,56 @@ function nowTimestamp(): string {
   });
 }
 
-export function mapOutboundToMessage(outbound: OutboundMessage): ChatMessage {
+export function makeActionPrompt(action: string): ActionPromptMessage | null {
+  const def = SIMULATOR_ACTIONS[action];
+  if (!def) return null;
+  return {
+    id: `action-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    type: 'action_prompt',
+    direction: 'outgoing',
+    timestamp: nowTimestamp(),
+    action,
+    label: def.label,
+  };
+}
+
+export interface MappedOutbound {
+  message: ChatMessage | null;
+  action?: string;
+}
+
+export function mapOutboundToMessage(outbound: OutboundMessage): MappedOutbound {
+  const ts = nowTimestamp();
   const base = {
     id: `bot-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     direction: 'incoming' as const,
-    timestamp: nowTimestamp(),
+    timestamp: ts,
   };
 
-  // Interactive message
   if (outbound.extra) {
+    // Standalone action (no type field)
+    if (!('type' in outbound.extra)) {
+      return {
+        message: outbound.body ? { ...base, type: 'text', body: outbound.body } : null,
+        action: outbound.extra.action,
+      };
+    }
+
+    const extraAction = outbound.extra.action;
+    let message: ChatMessage;
+
     switch (outbound.extra.type) {
       case 'quick_reply':
-        return {
+        message = {
           ...base,
           type: 'button',
           body: outbound.body ?? outbound.extra.body ?? '',
           buttons: outbound.extra.actions.map((a) => ({ id: a.id, label: a.title })),
         };
+        break;
 
       case 'list_picker':
-        return {
+        message = {
           ...base,
           type: 'list',
           body: outbound.body ?? outbound.extra.body ?? '',
@@ -172,17 +212,19 @@ export function mapOutboundToMessage(outbound: OutboundMessage): ChatMessage {
             },
           ],
         };
+        break;
 
       case 'call_to_action':
-        return {
+        message = {
           ...base,
           type: 'call_to_action',
           body: outbound.body ?? outbound.extra.body ?? '',
           actions: outbound.extra.actions,
         };
+        break;
 
       case 'catalog':
-        return {
+        message = {
           ...base,
           type: 'product',
           productName: outbound.extra.title,
@@ -190,23 +232,29 @@ export function mapOutboundToMessage(outbound: OutboundMessage): ChatMessage {
           imageUrl: '',
           description: outbound.extra.subtitle ?? outbound.body ?? '',
         };
+        break;
+
+      default:
+        message = { ...base, type: 'text', body: outbound.body ?? '' };
     }
+
+    return { message, action: extraAction };
   }
 
   // Media message
   if (outbound.media_urls && outbound.media_urls.length > 0) {
     return {
-      ...base,
-      type: 'image',
-      imageUrl: outbound.media_urls[0],
-      caption: outbound.body ?? undefined,
+      message: {
+        ...base,
+        type: 'image',
+        imageUrl: outbound.media_urls[0],
+        caption: outbound.body ?? undefined,
+      },
     };
   }
 
   // Plain text
   return {
-    ...base,
-    type: 'text',
-    body: outbound.body ?? '',
+    message: { ...base, type: 'text', body: outbound.body ?? '' },
   };
 }

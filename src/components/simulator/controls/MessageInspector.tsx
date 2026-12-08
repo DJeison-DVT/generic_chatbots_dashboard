@@ -109,6 +109,18 @@ export default function MessageInspector({ state }: MessageInspectorProps) {
               )}
             </div>
           </div>
+
+          {/* Last payload */}
+          {state.lastPayload && (
+            <div>
+              <label className="block text-[11px] text-gray-400 uppercase tracking-wider mb-1">
+                Ultimo payload
+              </label>
+              <pre className="text-[10px] text-gray-600 bg-gray-50 rounded px-2 py-1 font-mono whitespace-pre-wrap break-all max-h-40 overflow-y-auto">
+                {JSON.stringify(state.lastPayload, null, 2)}
+              </pre>
+            </div>
+          )}
         </div>
       )}
     </div>

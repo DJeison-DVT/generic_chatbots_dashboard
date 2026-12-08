@@ -12,6 +12,7 @@ import MenuMessageBubble from './messages/MenuMessage';
 import FormMessageBubble from './messages/FormMessage';
 import ProductMessageBubble from './messages/ProductMessage';
 import CallToActionMessageBubble from './messages/CallToActionMessage';
+import ActionPromptButton from './messages/ActionPromptButton';
 
 interface MessageListProps {
   messages: ChatMessage[];
@@ -92,6 +93,8 @@ function MessageRenderer({
       return <ProductMessageBubble message={message} />;
     case 'call_to_action':
       return <CallToActionMessageBubble message={message} onUserAction={onUserAction} />;
+    case 'action_prompt':
+      return <ActionPromptButton message={message} onUserAction={onUserAction} />;
     default:
       return null;
   }
