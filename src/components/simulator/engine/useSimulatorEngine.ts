@@ -30,6 +30,7 @@ function createInitialState(): SimulatorState {
 
 export function useSimulatorEngine(flowName: string) {
   const [state, setState] = useState<SimulatorState>(createInitialState);
+  const [resetCount, setResetCount] = useState(0);
   const wsRef = useRef<WebSocket | null>(null);
   const fromIdRef = useRef<string>(crypto.randomUUID());
   const messageQueueRef = useRef<ChatMessage[]>([]);
@@ -164,10 +165,12 @@ export function useSimulatorEngine(flowName: string) {
     [flowName, processQueue],
   );
 
-  // Connect on mount, reconnect on flowName change
+  // Connect on mount, reconnect on flowName change or reset
   useEffect(() => {
     const cancelled = { current: false };
     cancelledRef.current = false;
+    messageQueueRef.current = [];
+    processingRef.current = false;
     connectWs(cancelled);
 
     return () => {
@@ -185,7 +188,8 @@ export function useSimulatorEngine(flowName: string) {
       messageQueueRef.current = [];
       processingRef.current = false;
     };
-  }, [connectWs]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connectWs, resetCount]);
 
   const sendMessage = useCallback((bodyContent: string): boolean => {
     const ws = wsRef.current;
@@ -261,25 +265,10 @@ export function useSimulatorEngine(flowName: string) {
   );
 
   const reset = useCallback(() => {
-    if (reconnectTimerRef.current) {
-      clearTimeout(reconnectTimerRef.current);
-      reconnectTimerRef.current = null;
-    }
-    if (wsRef.current) {
-      wsRef.current.onclose = null;
-      wsRef.current.close();
-      wsRef.current = null;
-    }
-    messageQueueRef.current = [];
-    processingRef.current = false;
-
     fromIdRef.current = crypto.randomUUID();
-    cancelledRef.current = false;
     setState(createInitialState());
-
-    const cancelled = { current: false };
-    setTimeout(() => connectWs(cancelled), 0);
-  }, [connectWs]);
+    setResetCount((c) => c + 1);
+  }, []);
 
   return {
     state,
